@@ -102,6 +102,35 @@ A check that goes over its cap is cut or moved to manual. A new automatic check 
 13. **Upload artifacts only on failure**, and keep them 3–7 days.
 14. **Agents do not add workflows** or make CI stricter without owner approval.
 
+## 6. Fast tools
+
+Use the fast tool for each job. Most of these are written in Rust or Go and run 10–100 times faster than the older tool. Make the switch in one pull request per repository, and keep the same rules so the results do not change.
+
+| Job | Use | Instead of |
+|-----|-----|------------|
+| Python lint + format | **Ruff** (`ruff check`, `ruff format`) | flake8, pylint, Black, isort |
+| Python installs | **uv** (`astral-sh/setup-uv` with `enable-cache: true`) | pip, pip-tools, Poetry installs |
+| JS/TS lint + format | **Biome**, or **oxlint** where ESLint plugins are still needed | ESLint + Prettier |
+| JS/TS unit tests | **Vitest** | Jest |
+| JS/TS installs | `npm ci` or `pnpm install --frozen-lockfile`, with the setup action's cache | `npm install` |
+| Monorepo tasks | **Turborepo** or Nx with caching, filtered to changed packages | running every package on every change |
+| Rust builds | `Swatinem/rust-cache` or `sccache`; `cargo nextest` for tests; `clippy` without a second `cargo check` | cold builds, `cargo test` followed by `cargo check` |
+| Docker builds | `docker/build-push-action` with `cache-from`/`cache-to: type=gha`, a `.dockerignore`, small base images | uncached builds that send the whole repository |
+
+Preview tools, not for required checks yet: `ty` (Python type checker, replaces mypy/Pyright) and `tsgo` (TypeScript native compiler). Try them locally first.
+
+### Catch failures before CI
+
+- **Git hooks run lint and format on staged files** (for example `lefthook` or `pre-commit`). A pull request then rarely fails CI for formatting.
+- **One local command runs the quick check** (for example `npm run check` or `make check`). Agents run it before they mark a pull request ready.
+- **Use `[skip ci]` in the commit message** for documentation-only or work-in-progress pushes on a ready pull request.
+
+### Keep the suite healthy
+
+- **Fix or delete flaky tests within a week.** Do not add automatic retries: a retry hides the problem and doubles the cost.
+- **Use a shallow checkout** (`fetch-depth: 1`, the default). Fetch full history only in jobs that need it.
+- **Review the slowest 10 tests every month** and cut or speed up the top ones.
+
 ## Red flags
 
 - A repository with no deploy has automatic CI.
