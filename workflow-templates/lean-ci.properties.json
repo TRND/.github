@@ -1,6 +1,6 @@
 {
   "name": "Lean CI (Node)",
-  "description": "Fast PR checks (lint, typecheck, unit, build) under 5 minutes; Playwright smoke on main; full e2e weekly. Follows TRND CI guidelines.",
+  "description": "Quick check on ready (non-draft) PRs on the local light runner; heavy e2e only after merge or on manual dispatch, on hosted runners. Follows TRND CI.md levels.",
   "iconName": "octicon zap",
   "categories": ["JavaScript", "TypeScript", "Continuous integration"],
   "filePatterns": ["package.json$"]

@@ -1,18 +1,28 @@
-# Lean CI — Node/Vite app. See CI.md in TRND/.github for the rules behind this file.
+# Lean CI (Node) — rules in CI.md of TRND/.github.
+#
+# Ships at LEVEL 1 (deployed to dev/staging): quick check on ready PRs only.
+#   LEVEL 0 (not deployed): delete the `pull_request` trigger; keep `workflow_dispatch`.
+#   LEVEL 2 (production):   uncomment the `push` trigger to run the smoke test after merge.
+#
+# Drafts run nothing. Agents: keep PRs as drafts until the batch is done, then mark ready once.
 name: ci
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ['**/*.md', 'docs/**']
-  push:
-    branches: [$default-branch]
-    paths-ignore: ['**/*.md', 'docs/**']
-  schedule:
-    - cron: '0 6 * * 1' # weekly deep run (Mon 06:00 UTC)
+  # push:                       # LEVEL 2 only
+  #   branches: [$default-branch]
+  #   paths-ignore: ['**/*.md', 'docs/**']
   workflow_dispatch:
+    inputs:
+      e2e:
+        description: Run the full end-to-end suite (heavy, uses hosted minutes)
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -20,7 +30,9 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # Light job: local runner by default. Skips drafts.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ${{ fromJSON(vars.CI_LIGHT_RUNS_ON || '["self-hosted","light"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -35,10 +47,10 @@ jobs:
       - run: npm run build
 
   e2e:
-    # main = smoke only; schedule/manual = full suite. Never on PRs.
-    if: github.event_name != 'pull_request'
+    # Heavy job: never on pull requests. Smoke after merge (level 2) or full suite on manual dispatch.
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.e2e)
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.CI_HEAVY_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -48,11 +60,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Smoke (main)
+      - name: Smoke (after merge)
         if: github.event_name == 'push'
         run: npx playwright test --project=chromium --grep @smoke
-      - name: Full (deep)
-        if: github.event_name != 'push'
+      - name: Full suite (manual)
+        if: github.event_name == 'workflow_dispatch'
         run: npx playwright test --project=chromium
       - uses: actions/upload-artifact@v4
         if: failure()

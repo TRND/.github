@@ -1,53 +1,98 @@
 # CI guidelines
 
-TRND projects are small to medium. CI should catch real breakage fast, not run every possible check on every push. Target: a pull request gets a result in **under 5 minutes**.
+TRND projects are small to medium. CI exists to catch real breakage before it reaches a deployed environment, not to prove every possible thing on every push. CI minutes are a shared, capped budget: one repository that over-runs CI stops CI for every other repository for the rest of the month.
 
-## Time budgets
+## 1. CI level follows deploy state
 
-| Tier | Trigger | Target | Hard cap |
-|------|---------|--------|----------|
-| Pull request | `pull_request` | 5 min | 10 min |
-| Main | `push` to the default branch | 10 min | 15 min |
-| Deep | `schedule` (weekly or nightly) and `workflow_dispatch` | — | 30 min |
+A repository gets only the CI its deploy state needs. Breakage in a repository that nothing depends on yet is cheap; fix it when you find it.
 
-If a tier goes over its hard cap, remove checks or move them to a lower tier. A new check joins the pull request tier only if you can name the breakage it catches that the other checks miss.
+| Level | Repository state | What runs automatically | Manual (`workflow_dispatch`) |
+|-------|------------------|-------------------------|------------------------------|
+| 0 | Not deployed anywhere | **Nothing.** | One quick check: lint, typecheck, build. |
+| 1 | Deployed to dev or staging only | Quick check on pull requests that are ready for review. | Tests and end-to-end checks when you test a deploy. |
+| 2 | Deployed to production | Quick check on ready pull requests, plus an end-to-end smoke test after merge to the default branch. | Full suites before a release. |
 
-## What runs where
+Raise the level when the repository's deploy state changes, not before. A level 0 repository does not get "just a little" automatic CI.
 
-- **Pull request:** lint, typecheck, unit tests, build. Nothing else by default.
-- **Main:** the pull request checks, plus an end-to-end **smoke** test (a few critical paths, one browser), plus a deploy to a dev or staging environment if the project has one.
-- **Deep:** full end-to-end suite, cross-browser runs, dependency and security audits, coverage reports, performance checks.
-- **Manual only:** production deploys. Use `workflow_dispatch` with a protected environment.
+## 2. Agents and pull request batches
 
-## Rules
+Agents can open many pull requests in a short time. CI runs **once per finished batch**, not once per push.
 
-1. **Cancel stale runs.** Every workflow has a `concurrency` group with `cancel-in-progress: true`.
-2. **Set `timeout-minutes` on every job.** The GitHub default is 360 minutes; a hung job burns six hours.
-3. **Skip docs-only changes** with `paths-ignore` (`**/*.md`, `docs/**`). In a monorepo, filter by app path.
-4. **Do not double-trigger.** Use `push` only for the default branch and `pull_request` for everything else.
-5. **Cache dependencies** with the setup action's built-in cache (for example `actions/setup-node` with `cache: npm`). Install with `npm ci`, not `npm install`.
-6. **Use one job by default.** Each extra job adds 20–40 seconds of setup and install. Split into parallel jobs only when it saves more than one minute of wall time.
-7. **Run the cheapest checks first:** lint, then typecheck, then unit tests, then build.
-8. **No version matrix for apps.** Pin one runtime version. Use a matrix only for libraries that ship to several runtimes.
-9. **Playwright:** Chromium only in CI. Tag critical tests `@smoke`; run only those on main and the full suite in the deep tier.
-10. **Group dependency updates** (Dependabot or Renovate) weekly, so one pull request triggers one CI run.
-11. **Upload artifacts only on failure** (`if: failure()`) and keep them 3–7 days.
+1. Open every pull request as a **draft**. Draft pull requests run no CI.
+2. Push as many times as needed while the pull request is a draft.
+3. Mark the pull request **ready for review** only when the work is finished. That starts CI once.
+4. For a batch of related pull requests, mark only the last one ready, or combine the batch into one integration branch and run CI there.
+5. Do not re-run failed jobs in a loop. Fix the cause locally, then push once.
+6. Run checks locally (lint, typecheck, unit tests) before marking a pull request ready.
+
+## 3. Runners: local for light work, GitHub-hosted for heavy work
+
+TRND has a local CI runner and a monthly allowance of GitHub-hosted minutes. The local runner is low-powered: it crashes under heavy or parallel load. GitHub-hosted minutes are capped per month.
+
+| Job type | Examples | Runner |
+|----------|----------|--------|
+| Light | lint, typecheck, unit tests, small builds (under 5 minutes) | Local: `[self-hosted, light]` |
+| Heavy | Docker or service containers, `sudo`, browser end-to-end tests, large compiles | GitHub-hosted, and only when manually dispatched or after merge (level 2) |
+
+Every workflow picks its runner through an organization variable, so the whole organization can switch in one place:
+
+```yaml
+runs-on: ${{ fromJSON(vars.CI_LIGHT_RUNS_ON || '["self-hosted","light"]') }}   # light jobs
+runs-on: ${{ fromJSON(vars.CI_HEAVY_RUNS_ON || '"ubuntu-latest"') }}           # heavy jobs
+```
+
+When the hosted allowance runs out, set `CI_HEAVY_RUNS_ON` to `["self-hosted","heavy"]` and keep heavy jobs manual-only until the next month.
+
+### Monthly hosted budget
+
+- The organization allowance is 50,000 hosted minutes per month. Plan for about **1,600 minutes per day**, organization-wide.
+- Billing budget alerts fire at 50%, 75% and 90%. At **75%**, switch heavy jobs to the local runner and stop automatic heavy jobs.
+- A single repository using more than 25% of the allowance in a week is an incident. Pause its automatic workflows first, then investigate.
+- Check usage: `gh api "/organizations/TRND/settings/billing/usage?year=YYYY&month=M"`.
+
+## 4. Time budgets
+
+| Check | Target | Hard cap (`timeout-minutes`) |
+|-------|--------|------------------------------|
+| Quick check (ready pull request) | 5 min | 10 min |
+| Smoke after merge (level 2) | 10 min | 15 min |
+| Manual full suite | — | 30 min |
+
+A check that goes over its cap is cut or moved to manual. A new automatic check needs a reason: name the breakage it catches that the quick check misses.
+
+## 5. Workflow rules
+
+1. **Few workflows.** One `ci.yml` per repository is the default. A repository with more than 5 workflow files needs a written reason.
+2. **Skip drafts.** Every pull request job has `if: github.event.pull_request.draft == false`, and the trigger includes `ready_for_review`.
+3. **Cancel stale runs.** Every workflow has a `concurrency` group with `cancel-in-progress: true`.
+4. **Set `timeout-minutes` on every job.** The GitHub default is 360 minutes.
+5. **Skip docs-only changes** with `paths-ignore` (`**/*.md`, `docs/**`). In a monorepo, filter by app path.
+6. **Do not double-trigger.** Use `push` only for the default branch, and only at level 2.
+7. **No automatic heavy jobs on pull requests.** Heavy jobs run on `workflow_dispatch`, a schedule of at most once a week, or after merge at level 2.
+8. **Cache dependencies** with the setup action's built-in cache. Install with `npm ci`, not `npm install`.
+9. **One job by default.** Each extra job adds setup and install time. Split jobs only when it saves more than one minute of wall time.
+10. **No version matrix for apps.** Pin one runtime version.
+11. **Playwright:** Chromium only. Tag critical tests `@smoke`; automatic runs use only `@smoke`.
+12. **Group dependency updates** weekly so one pull request triggers one CI run.
+13. **Upload artifacts only on failure**, and keep them 3–7 days.
+14. **Agents do not add workflows** or make CI stricter without owner approval.
 
 ## Red flags
 
-- Pull request CI takes more than 10 minutes.
-- Full end-to-end or cross-browser tests run on every pull request.
-- The same tests run in two workflows for the same event.
-- A workflow has no `concurrency` block, so force-pushes queue duplicate runs.
-- Coverage thresholds or Lighthouse scores block pull requests on a small project.
+- A repository with no deploy has automatic CI.
+- CI runs on draft pull requests, or on every push of an agent's work in progress.
+- Heavy jobs (Docker, browsers, large compiles) start automatically on pull requests.
+- Many workflow files in one repository, or the same tests in two workflows.
+- A daily usage above 1,600 hosted minutes, or one repository above 25% of the month.
 
 ## Starter workflow
 
-This repository provides an organization starter workflow, **Lean CI (Node)**, in [`workflow-templates/`](workflow-templates/). In any TRND repository, open **Actions → New workflow** and pick it from the "By TRND" section. Adjust the `npm run` script names to match the project.
+This repository provides the organization starter workflow **Lean CI (Node)** in [`workflow-templates/`](workflow-templates/). In any TRND repository, open **Actions → New workflow** and pick it from the "By TRND" section. It ships at level 1; comments in the file show how to move to level 0 or level 2.
 
-## Auditing a slow pipeline
+## Auditing a repository
 
-1. List recent runs and their duration: `gh run list --limit 30 --json name,event,createdAt,updatedAt`.
-2. Find the slow steps: `gh run view <run-id> --json jobs`.
-3. Put each step in a tier: pull request, main, deep, or delete.
-4. Apply the rules above and record the duration before and after for each tier in the pull request description.
+1. Check its level (section 1). Remove every automatic trigger the level does not allow.
+2. List recent runs: `gh run list --limit 100 --json name,event,createdAt,updatedAt`.
+3. Find slow steps: `gh run view <run-id> --json jobs`.
+4. Put each check in a place: quick check, smoke, manual, or delete.
+5. Record hosted minutes before and after in the pull request description.
