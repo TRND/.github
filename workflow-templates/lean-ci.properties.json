@@ -1,0 +1,7 @@
+{
+  "name": "Lean CI (Node)",
+  "description": "Fast PR checks (lint, typecheck, unit, build) under 5 minutes; Playwright smoke on main; full e2e weekly. Follows TRND CI guidelines.",
+  "iconName": "octicon zap",
+  "categories": ["JavaScript", "TypeScript", "Continuous integration"],
+  "filePatterns": ["package.json$"]
+}
