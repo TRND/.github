@@ -119,6 +119,12 @@ Use the fast tool for each job. Most of these are written in Rust or Go and run 
 
 Preview tools, not for required checks yet: `ty` (Python type checker, replaces mypy/Pyright) and `tsgo` (TypeScript native compiler). Try them locally first.
 
+### Local runner setup
+
+- **Preinstall what jobs need** on the local runner: language toolchains, database client packages and drivers (for example every PostgreSQL version in use), and common Docker base images. A job must not download and install the same packages on every run.
+- **Cache Docker layers and build outputs on the runner disk**, so the same image is not rebuilt from nothing many times in a row.
+- **Clean caches automatically** with a size limit and a free-space floor. A cache that grows until the disk is full breaks CI and deploys.
+
 ### Catch failures before CI
 
 - **Git hooks run lint and format on staged files** (for example `lefthook` or `pre-commit`). A pull request then rarely fails CI for formatting.
