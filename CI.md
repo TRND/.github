@@ -92,15 +92,16 @@ A check that goes over its cap is cut or moved to manual. A new automatic check 
 3. **Cancel stale runs.** Every workflow has a `concurrency` group with `cancel-in-progress: true`.
 4. **Set `timeout-minutes` on every job.** The GitHub default is 360 minutes.
 5. **Skip docs-only changes** with `paths-ignore` (`**/*.md`, `docs/**`). In a monorepo, filter by app path.
-6. **Do not double-trigger.** Use `push` only for the default branch, and only at level 2.
-7. **No automatic heavy jobs on pull requests.** Heavy jobs run on `workflow_dispatch`, a schedule of at most once a week, or after merge at level 2.
-8. **Cache dependencies** with the setup action's built-in cache. Install with `npm ci`, not `npm install`.
-9. **One job by default.** Each extra job adds setup and install time. Split jobs only when it saves more than one minute of wall time.
-10. **No version matrix for apps.** Pin one runtime version.
-11. **Playwright:** Chromium only. Tag critical tests `@smoke`; automatic runs use only `@smoke`.
-12. **Group dependency updates** weekly so one pull request triggers one CI run.
-13. **Upload artifacts only on failure**, and keep them 3–7 days.
-14. **Agents do not add workflows** or make CI stricter without owner approval.
+6. **Skip unchanged runs.** A `ci-gate` job hashes the files the workflow watches (its `paths` filter, `.github/actions/**` and the workflow file). If the same hash already passed for the same event, every job skips. A `ci-pass` job records the hash after all jobs pass. Rebases, re-readies and pushes that touch only other files then cost nothing. Pass records from a pull request are visible only to that pull request.
+7. **Do not double-trigger.** Use `push` only for the default branch, and only at level 2.
+8. **No automatic heavy jobs on pull requests.** Heavy jobs run on `workflow_dispatch`, a schedule of at most once a week, or after merge at level 2.
+9. **Cache dependencies** with the setup action's built-in cache. Install with `npm ci`, not `npm install`.
+10. **One job by default.** Each extra job adds setup and install time. Split jobs only when it saves more than one minute of wall time.
+11. **No version matrix for apps.** Pin one runtime version.
+12. **Playwright:** Chromium only. Tag critical tests `@smoke`; automatic runs use only `@smoke`.
+13. **Group dependency updates** weekly so one pull request triggers one CI run.
+14. **Upload artifacts only on failure**, and keep them 3–7 days.
+15. **Agents do not add workflows** or make CI stricter without owner approval.
 
 ## 6. Fast tools
 
