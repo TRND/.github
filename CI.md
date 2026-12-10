@@ -2,6 +2,31 @@
 
 TRND projects are small to medium. CI exists to catch real breakage before it reaches a deployed environment, not to prove every possible thing on every push. CI minutes are a shared, capped budget: one repository that over-runs CI stops CI for every other repository for the rest of the month.
 
+## 0. Before you build CI
+
+Answer these before you write any workflow. An agent that cannot answer them does not add CI; it asks the owner.
+
+1. **Is the repository deployed?** No: stop. Level 0 means no automatic CI (section 1).
+2. **What breakage will this check catch** that lint, typecheck and the build miss? Name a real bug it would have caught. "Good practice" is not a reason.
+3. **Does it fit the quick check?** If it needs Docker, a browser, a database or more than 5 minutes, it is a heavy job: manual or after-merge only.
+4. **Can it run locally?** Every check must run with one local command (for example `npm run check`). CI only repeats what developers already run.
+5. **Where does it go?** Into the existing `ci.yml`. Not a new workflow file.
+6. **Who approved it?** New workflows and stricter checks need owner approval in the pull request description.
+
+### Tests that earn their place
+
+Agents write too many tests by default. A test stays only if it names a realistic production bug we would fix. Keep tests for: core business logic, data persistence and migrations, auth and permission boundaries, integrations with outside services (CRM, Catalyst, payments), and sync or connection flows.
+
+Do not add:
+
+- tests that re-check what the type system already proves;
+- tests of trivial wrappers, copy text or styling;
+- tests where a mock only mirrors the code under test;
+- duplicate tests or extra `.each` rows that test the same path;
+- browser tests for logic that does not need a browser. Test that logic with a unit test instead.
+
+A pull request that adds more than 20 test cases, or any new browser test file, must say why in its description.
+
 ## 1. CI level follows deploy state
 
 A repository gets only the CI its deploy state needs. Breakage in a repository that nothing depends on yet is cheap; fix it when you find it.
