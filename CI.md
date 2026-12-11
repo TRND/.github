@@ -85,23 +85,41 @@ When the hosted allowance runs out, set `CI_HEAVY_RUNS_ON` to `["self-hosted","h
 
 A check that goes over its cap is cut or moved to manual. A new automatic check needs a reason: name the breakage it catches that the quick check misses.
 
+These caps match published research: DORA's research puts the upper limit for the automatic test run at about 10 minutes, and the long-standing "ten-minute build" guideline says the same (see [Sources](#sources)). Slower suites move to a second stage that runs after merge or on demand. When the second stage finds a bug, add a quick test for it to the first stage.
+
 ## 5. Workflow rules
 
 1. **Few workflows.** One `ci.yml` per repository is the default. A repository with more than 5 workflow files needs a written reason.
 2. **Skip drafts.** Every pull request job has `if: github.event.pull_request.draft == false`, and the trigger includes `ready_for_review`.
-3. **Cancel stale runs.** Every workflow has a `concurrency` group with `cancel-in-progress: true`.
+3. **Cancel stale runs.** Every check workflow has a `concurrency` group with `cancel-in-progress: true`. Never cancel a deploy or release workflow in progress.
 4. **Set `timeout-minutes` on every job.** The GitHub default is 360 minutes.
-5. **Skip docs-only changes** with `paths-ignore` (`**/*.md`, `docs/**`). In a monorepo, filter by app path.
-6. **Skip unchanged runs.** A `ci-gate` job hashes the files the workflow watches (its `paths` filter, `.github/actions/**` and the workflow file). If the same hash already passed for the same event, every job skips. A `ci-pass` job records the hash after all jobs pass. Rebases, re-readies and pushes that touch only other files then cost nothing. Pass records from a pull request are visible only to that pull request.
-7. **Do not double-trigger.** Use `push` only for the default branch, and only at level 2.
-8. **No automatic heavy jobs on pull requests.** Heavy jobs run on `workflow_dispatch`, a schedule of at most once a week, or after merge at level 2.
-9. **Cache dependencies** with the setup action's built-in cache. Install with `npm ci`, not `npm install`.
-10. **One job by default.** Each extra job adds setup and install time. Split jobs only when it saves more than one minute of wall time.
-11. **No version matrix for apps.** Pin one runtime version.
-12. **Playwright:** Chromium only. Tag critical tests `@smoke`; automatic runs use only `@smoke`.
-13. **Group dependency updates** weekly so one pull request triggers one CI run.
-14. **Upload artifacts only on failure**, and keep them 3–7 days.
-15. **Agents do not add workflows** or make CI stricter without owner approval.
+5. **A documentation change starts no test job.** In a repository with one app, use `paths-ignore` (`**/*.md`, `docs/**`). In a monorepo, see rule 6.
+6. **In a monorepo, a change in one project starts only that project's checks.** Each workflow lists the paths of its own project in `paths`. GitHub does not allow `paths` and `paths-ignore` on the same event, so exclude documentation inside `paths` with a `!` pattern, placed last:
+
+   ```yaml
+   on:
+     pull_request:
+       paths:
+         - 'services/billing/**'
+         - '.github/workflows/billing.yml'
+         - '!**/*.md'
+   ```
+
+   Keep the exclusion out of a workflow whose job is to check documentation.
+7. **Shared files do not fan out.** A path that more than three workflows watch needs a written reason. Move the shared part into one workflow, or let one check cover it.
+8. **Skip unchanged runs.** A `ci-gate` job hashes the files the workflow watches (its `paths` filter, `.github/actions/**` and the workflow file). If the same hash already passed for the same event, every job skips. A `ci-pass` job records the hash after all jobs pass. Rebases, re-readies and pushes that touch only other files then cost nothing. Pass records from a pull request are visible only to that pull request.
+9. **Do not double-trigger.** Use `push` only for the default branch, and only at level 2.
+10. **A merged pull request is not tested a second time.** When the run on the default branch has the same inputs as the pull request run that already passed, it reuses that pass and skips the tests. It runs in full only when the inputs differ, for example when the default branch moved before the merge. The reuse must be exact and recorded: same input hash, a successful check on the merged pull request, and the source pull request written to the run log. A failed lookup means a full run, never a skip.
+11. **No automatic heavy jobs on pull requests.** Heavy jobs run on `workflow_dispatch`, a schedule of at most once a week, or after merge at level 2.
+12. **Cache dependencies** with the setup action's built-in cache. Install with `npm ci`, not `npm install`. On GitHub-hosted runners, a cache saved by one pull request is not visible to other pull requests; only a cache saved on the default branch is shared. A repository has 10 GB of cache by default. GitHub removes entries not used for 7 days, and removes older entries when the repository goes over the limit.
+13. **One job by default.** Each extra job adds setup and install time, and GitHub rounds every hosted job up to a full minute. Split jobs only when it saves more than one minute of wall time.
+14. **Cheapest step first.** Order the steps lint, typecheck, unit tests, build, so a failure stops the job early.
+15. **One runtime version, and the production one.** No version matrix for apps. CI tests the language version and the database major version that production runs. Change the CI version in the same pull request as the production upgrade. Do not upgrade production only to make CI simpler.
+16. **Required checks and filters.** A workflow that a path filter or `[skip ci]` skips leaves its check "Pending", and a required check that is pending blocks the merge. Do not mark a path-filtered check as required. If a repository needs a required check, make it one light job that always runs.
+17. **Playwright:** Chromium only. Tag critical tests `@smoke`; automatic runs use only `@smoke`.
+18. **Group dependency updates** weekly so one pull request triggers one CI run.
+19. **Upload artifacts only on failure**, and keep them 3–7 days.
+20. **Agents do not add workflows** or make CI stricter without owner approval.
 
 ## 6. Fast tools
 
@@ -120,6 +138,18 @@ Use the fast tool for each job. Most of these are written in Rust or Go and run 
 
 Preview tools, not for required checks yet: `ty` (Python type checker, replaces mypy/Pyright) and `tsgo` (TypeScript native compiler). Try them locally first.
 
+### Run only what the change affects
+
+Use this when the suite is over the 5-minute target. The pull request runs the tests that the change can affect. The full suite runs after merge (level 2) or on demand.
+
+| Stack | Command | Note |
+|-------|---------|------|
+| Vitest | `vitest run --changed origin/main` | Follows imports from the changed files. The job must fetch the base branch. |
+| pytest | `pytest --testmon` (plugin `pytest-testmon`) | Keeps its record in `.testmondata`; cache that file between runs. |
+| Monorepo | `turbo run test --affected` or `nx affected -t test` | Selects the packages the change touches. |
+
+Run the full suite when the lockfile, the test configuration or the workflow file changes: test selection cannot see those. Agents working locally use `vitest run --since-last-run` after each edit and one full `vitest run` before they finish.
+
 ### Local runner setup
 
 - **Preinstall what jobs need** on the local runner: language toolchains, database client packages and drivers (for example every PostgreSQL version in use), and common Docker base images. A job must not download and install the same packages on every run.
@@ -137,6 +167,8 @@ Preview tools, not for required checks yet: `ty` (Python type checker, replaces 
 - **Fix or delete flaky tests within a week.** Do not add automatic retries: a retry hides the problem and doubles the cost.
 - **Use a shallow checkout** (`fetch-depth: 1`, the default). Fetch full history only in jobs that need it.
 - **Review the slowest 10 tests every month** and cut or speed up the top ones.
+- **No fixed `sleep`.** Wait for a service with a health check, not `sleep 30`.
+- **Measure before you change.** Find the stage that takes the time (queue, install, build or tests) and fix that one first.
 
 ## Red flags
 
@@ -144,6 +176,10 @@ Preview tools, not for required checks yet: `ty` (Python type checker, replaces 
 - CI runs on draft pull requests, or on every push of an agent's work in progress.
 - Heavy jobs (Docker, browsers, large compiles) start automatically on pull requests.
 - Many workflow files in one repository, or the same tests in two workflows.
+- A documentation change starts a test job.
+- A merged pull request runs the same tests again on the default branch.
+- One changed file starts more than three workflows.
+- CI tests a different database major version than production runs.
 - A daily usage above 1,600 hosted minutes, or one repository above 25% of the month.
 
 ## Starter workflow
@@ -157,3 +193,13 @@ This repository provides the organization starter workflow **Lean CI (Node)** in
 3. Find slow steps: `gh run view <run-id> --json jobs`.
 4. Put each check in a place: quick check, smoke, manual, or delete.
 5. Record hosted minutes before and after in the pull request description.
+
+## Sources
+
+- DORA, [Continuous integration](https://dora.dev/capabilities/continuous-integration/): tests "should not take more than a few minutes to run, with an upper limit of about 10 minutes"; longer tests go to a separate build.
+- Martin Fowler, [Continuous Integration](https://martinfowler.com/articles/continuousIntegration.html): the ten-minute build, and the fast first build followed by a slower second build.
+- GitHub Docs, [Workflow syntax: `paths` and `paths-ignore`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore): the two filters cannot be combined; `!` patterns exclude.
+- GitHub Docs, [Skipping workflow runs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs): skipped workflows leave required checks pending.
+- GitHub Docs, [Dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching): cache scope per branch and pull request, the 10 GB default and removal rules.
+- GitHub Docs, [Actions runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing): each job is rounded up to the nearest whole minute.
+- Vitest, [Running only affected tests](https://vitest.dev/guide/recipes/affected-tests); [pytest-testmon](https://www.testmon.org/).
