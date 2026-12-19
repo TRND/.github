@@ -17,13 +17,13 @@ The owner decided on 2026-12-18 that agent plugins, skills and MCP servers have 
 
 ## Decision
 
-1. **One home.** Plugins, skills and MCP servers are maintained in [TRND/Agent-Toolkits](https://github.com/TRND/Agent-Toolkits) and nowhere else.
+1. **One home.** Plugins, skills and MCP servers are maintained in [TRND/Agent-Toolkits](https://github.com/TRND/Agent-Toolkits) and nowhere else, except a product's own MCP server (decision 7).
 2. **Plugins** are anything a coding or chat agent client loads: `.claude-plugin/`, `.codex-plugin/`, `plugin.json`, `marketplace.json`, slash commands, agent definitions, client hooks and rules.
 3. **Skills** are every `SKILL.md` with its references, scripts and assets.
 4. **MCP** covers MCP servers, client configuration (`.mcp.json` and equivalents), registrations and catalog entries.
 5. **No copies.** No copy, fork or restatement of them is kept here; link to Agent Toolkits. A cross-repository rule, such as [no organization prefix in identifiers](https://github.com/TRND/Agent-Toolkits/blob/main/docs/architecture/adr/0001-no-org-prefix-in-identifiers.md), has one canonical page there.
 6. **Changes go there.** A new or changed plugin, skill or MCP server is a pull request to Agent Toolkits.
-7. **What stays.** In each repository, only repository-specific files required to build, test or run that repository's own product stay. Pinned third-party and vendored source stays as provenance. When in doubt, it moves.
+7. **What stays.** In each repository, only repository-specific files required to build, test or run that repository's own product stay. A product's own MCP server code, the MCP surface of that product's API, stays in the product's repository (owner-confirmed, 2026-12-18); its client configuration and catalog entry live in Agent Toolkits. Pinned third-party and vendored source stays as provenance. When in doubt, it moves.
 8. **Moving existing copies.** Existing copies move in one pass. Each removal needs the owner's explicit approval for that removal; this record moves and deletes nothing.
 
 ## Consequences
